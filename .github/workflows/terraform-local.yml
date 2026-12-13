@@ -1,0 +1,85 @@
+name: terraform-local
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra-local/**"
+      - ".github/workflows/terraform-local.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra-local/**"
+      - ".github/workflows/terraform-local.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra-local
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_owner: ${{ github.repository_owner }}
+      TF_VAR_prefix: osama-lab4
+      TF_VAR_image: ghcr.io/osama-rashdan/ai381-lab3-churn-mlops
+      TF_VAR_image_tag: "2179ea2"
+      TF_VAR_host_port: "8001"
+      TF_VAR_container_port: "8000"
+      TF_VAR_memory_mb: "512"
+      TF_VAR_health_path: /health
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: Terraform format
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init
+        run: terraform init -backend=false -input=false
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Trivy configuration scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          scan-type: config
+          scan-ref: infra-local
+          format: table
+          exit-code: "0"
+          severity: HIGH,CRITICAL
+
+      - name: Terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set -o pipefail
+          terraform plan -no-color -input=false | tee plan.txt
+
+      - name: Comment plan on pull request
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo '### Terraform plan'
+            echo '```terraform'
+            cat infra-local/plan.txt
+            echo '```'
+          } > plan-comment.md
+          gh pr comment "$PR_NUMBER" --body-file plan-comment.md
