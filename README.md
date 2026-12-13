@@ -1,52 +1,172 @@
-# AI381 Lab 4 starter module · Your Cloud as Code (Terraform)
+# AI381 Lab 4 — Terraform Infrastructure with Local Docker
 
-Need an Azure account, or trouble creating one? See the page "Getting Azure access for the labs" on e-learning.
+**Course:** AI381 — Machine Learning Operations  
+**Instructor:** Dr. Tariq Al-Omari  
+**University:** Jordan University of Science and Technology (JUST)  
+**Semester:** Fall 2026/27
 
-Dr. Tariq Al-Omari · AI381 Machine Learning Operations · JUST · Fall 2026/27
+## 1. Overview
 
-**Choose one path. Both earn full marks.**
+This project implements the Local Docker deployment path for AI381 Lab 4 using Terraform.
 
-- **Azure path:** copy `infra/`, `scripts/` and `.github/workflows/terraform.yml` into your Lab 3 repository. Needs an Azure subscription.
-- **Local path (no cloud account):** copy `infra-local/`, `.gitignore` and `.github/workflows/terraform-local.yml`. Terraform runs your Lab 3 image on your own Docker Desktop.
-The full instructions, checkpoints and rubric are on the Lab 4 page on e-learning.
+Terraform provisions and manages the infrastructure required to run the machine learning API from Lab 3 in a local Docker environment.
 
-| File | What it is | Your job |
-|---|---|---|
-| `infra/versions.tf` | Terraform and azurerm provider versions, remote state backend | Ready: read it |
-| `infra/variables.tf` | Every input: names, region, image, tags, budget | Ready: read it |
-| `infra/terraform.tfvars.example` | Example values | Copy to `terraform.tfvars` (not committed) and fill in |
-| `infra/backend.hcl.example` | Where the state lives | Copy to `backend.hcl` after running the bootstrap script |
-| `infra/main.tf` | Resource group done as an example | TODO 1–3: workspace, environment, container app |
-| `infra/outputs.tf` | Outputs | TODO 4: the app URL |
-| `scripts/bootstrap-state.sh` | Creates the storage account for remote state (run once) | Run it |
-| `scripts/azure-oidc-setup.sh` | Creates the Entra ID app and federated credentials for GitHub OIDC | Run it, then add the three secrets |
-| `.github/workflows/terraform.yml` | Workflow skeleton | TODO steps: fmt, validate, scan, plan comment, apply |
+The deployment includes:
+- A dedicated Docker network.
+- A pinned Lab 3 application image.
+- A Docker container managed by Terraform.
+- Configurable memory and memory-swap limits.
+- Port mapping from host port 8001 to container port 8000.
+- Automatic container restart using `unless-stopped`.
+- Container labels identifying the owner, course, and lab.
+- A health check against the `/health` endpoint.
 
-## Local path files
+## 2. Technologies
 
-| File | What it is | Your job |
-|---|---|---|
-| `infra-local/versions.tf` | Terraform and Docker provider versions, local state | Ready: read it |
-| `infra-local/variables.tf` | Every input: names, image, ports, memory, health path, Docker address | Ready: read it |
-| `infra-local/terraform.tfvars.example` | Example values | Copy to `terraform.tfvars` (not committed) and fill in |
-| `infra-local/main.tf` | Network done as an example | TODO 1–2: image and container |
-| `infra-local/outputs.tf` | Outputs | TODO 3: the app URL |
-| `.github/workflows/terraform-local.yml` | Workflow skeleton | TODO steps: fmt, validate, scan, plan comment |
+- Terraform >= 1.9
+- Docker Engine
+- Docker Terraform Provider (`kreuzwerker/docker`)
+- Git and GitHub Actions
+- Trivy configuration scanning
+- GitHub CLI
 
-## Order of work (local path)
-1. Start Docker Desktop. `terraform version` (1.9 or newer).
-2. `cd infra-local`, copy `terraform.tfvars.example` to `terraform.tfvars` and fill it in, then `terraform init`.
-3. Complete TODO 1–3, then `terraform fmt`, `terraform validate`, `terraform plan`, `terraform apply`, and `curl` the `/health` address.
-4. Complete the workflow and open a pull request with a small change to see the plan.
-5. Create drift with `docker` (remove the container), detect it with `terraform plan`, fix it from Git. Destroy, rebuild, time it.
+## 3. Project Structure
 
-Never commit `*.tfvars` or state files.
+```text
+.
+├── .github/
+│   └── workflows/
+│       └── terraform-local.yml
+├── infra-local/
+│   ├── main.tf
+│   ├── outputs.tf
+│   ├── variables.tf
+│   ├── versions.tf
+│   └── terraform.tfvars.example
+├── .gitignore
+└── README.md
+```
 
-## Order of work (Azure path)
-1. `az login`, then `bash scripts/bootstrap-state.sh` and `bash scripts/azure-oidc-setup.sh <github-user>/<repo>`.
-2. Fill in `terraform.tfvars` and `backend.hcl`, then `cd infra && terraform init -backend-config=backend.hcl`.
-3. Complete TODO 1–4, then `terraform fmt`, `terraform validate`, `terraform plan`, `terraform apply`.
-4. Complete the workflow and open a pull request with a small change to see the plan.
-5. Create drift in the portal, detect it with `terraform plan`, fix it from Git. Destroy, rebuild, time it.
+## 4. Deployment
 
-Protect your credit: `terraform destroy` when you finish each session. Never commit `*.tfvars`, `backend.hcl` or state files.
+Start Docker and configure the Terraform variables.
+
+```bash
+cd infra-local
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with the appropriate owner, image, image tag, and port configuration.
+
+Initialize and validate Terraform:
+
+```bash
+terraform init
+terraform fmt -check -recursive
+terraform validate
+terraform plan
+```
+
+Apply the configuration:
+
+```bash
+terraform apply
+```
+
+The application is exposed at:
+
+```text
+http://localhost:8001
+```
+
+Verify the health endpoint:
+
+```bash
+curl http://localhost:8001/health
+```
+
+Terraform also provides the application URL through the `app_url` output.
+
+## 5. Continuous Integration
+
+The GitHub Actions workflow runs on pushes and pull requests targeting `main`.
+
+It performs:
+1. Repository checkout.
+2. Terraform setup.
+3. Terraform formatting verification.
+4. Terraform initialization.
+5. Terraform validation.
+6. Trivy configuration security scanning.
+7. Terraform planning.
+8. Terraform plan reporting on pull requests.
+
+The workflow validates and plans infrastructure changes. It does not apply changes because the hosted GitHub runner does not have access to the local Docker daemon.
+
+## 6. Infrastructure Drift Testing
+
+Manual changes were made to the running Docker container to demonstrate Terraform drift detection.
+
+The container memory limit was manually changed:
+
+```bash
+docker update --memory 300m --memory-swap 300m api-osama-lab4
+```
+
+Terraform detected the difference between the actual infrastructure and the declared configuration.
+
+```bash
+terraform plan
+terraform apply
+```
+
+Terraform restored the configured memory limits.
+
+The container deletion test was also performed:
+
+```bash
+docker rm -f api-osama-lab4
+terraform plan
+terraform apply
+```
+
+Terraform detected the missing container and recreated it.
+
+## 7. Destroy and Rebuild
+
+The infrastructure lifecycle was tested using:
+
+```bash
+time terraform destroy -auto-approve
+time terraform apply -auto-approve
+```
+
+After rebuilding, the API health endpoint was verified successfully.
+
+A final Terraform plan confirmed that the deployed infrastructure matched the configuration:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+## 8. Terraform State and Sensitive Files
+
+Local Terraform state is used for this deployment.
+
+The following files and directories must not be committed:
+
+- `.terraform/`
+- `*.tfstate`
+- `*.tfstate.*`
+- `*.tfvars`
+- Terraform plan files
+
+The `.gitignore` file excludes these local artifacts.
+
+For shared or production deployments, a remote backend with state locking should be considered.
+
+## 9. Repository
+
+GitHub repository:
+
+https://github.com/Osama-Rashdan/AI381-Lab4-Terraform
